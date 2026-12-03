@@ -1,0 +1,28 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "colorlink": {
+      "rooms": {
+        "$code": {
+          ".read": "auth != null && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/) && (data.child('members').hasChild(auth.uid) || (data.child('meta/status').val() === 'lobby' && data.child('meta/memberCount').val() < 2))",
+          ".write": "auth != null && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/) && ((!data.exists() && newData.child('meta/hostUid').val() === auth.uid && newData.child('members').hasChild(auth.uid) && newData.child('meta/status').val() === 'lobby' && newData.child('public/phase').val() === 'lobby') || (data.exists() && !newData.exists() && data.child('meta/hostUid').val() === auth.uid && data.child('meta/status').val() === 'lobby'))",
+          "meta": {
+            ".write": "auth != null && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/) && ((!data.exists() && newData.child('hostUid').val() === auth.uid && newData.child('status').val() === 'lobby') || (data.exists() && data.parent().child('members').hasChild(auth.uid) && data.child('hostUid').val() === newData.child('hostUid').val()))",
+            ".validate": "newData.hasChildren(['createdAt', 'hostUid', 'status', 'version', 'memberCount']) && newData.child('status').val().matches(/^(lobby|playing|closed)$/) && newData.child('version').isNumber() && newData.child('memberCount').isNumber() && newData.child('memberCount').val() >= 0 && newData.child('memberCount').val() <= 2"
+          },
+          "members": {
+            "$uid": {
+              ".write": "auth != null && auth.uid === $uid && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/) && ((data.exists() && (!newData.exists() || (newData.child('seat').val() === data.child('seat').val()))) || (!data.exists() && newData.exists() && (!root.child('colorlink/rooms/'+$code).exists() || (root.child('colorlink/rooms/'+$code+'/meta/status').val() === 'lobby' && root.child('colorlink/rooms/'+$code+'/meta/memberCount').val() < 2 && newData.parent().parent().child('meta/memberCount').val() === root.child('colorlink/rooms/'+$code+'/meta/memberCount').val() + 1))))",
+              ".validate": "!newData.exists() || (newData.hasChildren(['nickname', 'seat', 'heartbeat']) && newData.child('seat').isNumber() && newData.child('seat').val() >= 0 && newData.child('seat').val() <= 1 && newData.child('nickname').isString() && newData.child('nickname').val().length > 0 && newData.child('nickname').val().length <= 16)"
+            }
+          },
+          "public": {
+            ".write": "auth != null && $code.matches(/^[A-HJ-NP-Z2-9]{6}$/) && root.child('colorlink/rooms/'+$code+'/members').hasChild(auth.uid) && ((!data.exists() && newData.child('phase').val() === 'lobby') || (data.exists() && (data.child('actorUid').val() === auth.uid || data.child('phase').val() === 'lobby' || data.child('phase').val() === 'matchEnd' || (data.child('turnStartedAt').isNumber() && data.child('timerMs').isNumber() && now >= data.child('turnStartedAt').val() + data.child('timerMs').val()))))",
+            ".validate": "newData.hasChild('phase') && newData.child('phase').val().matches(/^(lobby|idle|place|proof|choose|matchEnd)$/)"
+          }
+        }
+      }
+    }
+  }
+}

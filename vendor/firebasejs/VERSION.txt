@@ -1,0 +1,4 @@
+Firebase JavaScript SDK (compat) 13.4.0
+Source: https://www.gstatic.com/firebasejs/13.4.0/
+Files: firebase-app-compat.js, firebase-auth-compat.js, firebase-database-compat.js
+Vendored so GitHub Pages does not depend on a live CDN.
