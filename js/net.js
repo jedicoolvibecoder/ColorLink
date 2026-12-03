@@ -196,6 +196,9 @@
       }
       var room = snap.val() || {};
       room._code = code;
+      if (room.public && room.public.phase && room.public.phase !== "lobby") {
+        room.public = CL.normalizeState(room.public);
+      }
       lastSnap = room;
       rememberCode(code);
       if (typeof roomHandler === "function") roomHandler(room);
@@ -223,12 +226,10 @@
     await ensureAuth();
     var uid = currentUid();
     var name = String(nickname || "玩家").trim().slice(0, 16) || "玩家";
-    var i, code, ref, existing;
+    var i, code, ref;
     for (i = 0; i < 8; i++) {
       code = randomCode();
       ref = db.ref(roomPath(code));
-      existing = await ref.once("value");
-      if (existing.exists()) continue;
       try {
         await ref.set({
           meta: {
@@ -268,7 +269,12 @@
     var uid = currentUid();
     var name = String(nickname || "玩家").trim().slice(0, 16) || "玩家";
     var ref = db.ref(roomPath(code));
-    var snap = await ref.once("value");
+    var snap;
+    try {
+      snap = await ref.once("value");
+    } catch (err) {
+      throw new Error("找不到這個房間");
+    }
     if (!snap.exists()) throw new Error("找不到這個房間");
     var room = snap.val();
     if (room.members && room.members[uid]) {
@@ -370,6 +376,8 @@
     var ctx = requireRoom();
     var pub = ctx.room.public;
     if (!pub || pub.phase === "lobby") throw new Error("對局尚未開始");
+    pub = CL.normalizeState(pub);
+    ctx.room.public = pub;
     var inv = CL.invariants(pub);
     if (!inv.ok) throw new Error("房間狀態不合法：" + inv.error);
     return { ctx: ctx, state: pub };

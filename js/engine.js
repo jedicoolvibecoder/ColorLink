@@ -57,6 +57,57 @@
     return JSON.parse(JSON.stringify(v));
   }
 
+  // RTDB omits empty arrays and may return lists as {0: ..., 1: ...}.
+  function asArray(v) {
+    if (Array.isArray(v)) return v.slice();
+    if (v && typeof v === "object") {
+      var keys = Object.keys(v).filter(function (k) {
+        return /^\d+$/.test(k);
+      });
+      keys.sort(function (a, b) {
+        return Number(a) - Number(b);
+      });
+      return keys.map(function (k) {
+        return v[k];
+      });
+    }
+    return [];
+  }
+
+  function normalizeState(state) {
+    if (!state || typeof state !== "object") return state;
+    var s = clone(state);
+    s.pieces = asArray(s.pieces);
+    s.scores = asArray(s.scores);
+    s.scores = [Number(s.scores[0] || 0), Number(s.scores[1] || 0)];
+    s.history = asArray(s.history);
+    var rr = asArray(s.rematchReady);
+    s.rematchReady = [!!rr[0], !!rr[1]];
+    if (s.board) {
+      s.board = clone(s.board);
+      s.board.blockers = asArray(s.board.blockers);
+    }
+    if (s.proof) {
+      s.proof = clone(s.proof);
+      s.proof.extraPieces = asArray(s.proof.extraPieces);
+      s.proof.paths = s.proof.paths && typeof s.proof.paths === "object" ? s.proof.paths : {};
+      Object.keys(s.proof.paths).forEach(function (color) {
+        s.proof.paths[color] = asArray(s.proof.paths[color]);
+      });
+    }
+    if (s.lastResult && s.lastResult.scores) {
+      var ls = asArray(s.lastResult.scores);
+      s.lastResult.scores = [Number(ls[0] || 0), Number(ls[1] || 0)];
+    }
+    s.history.forEach(function (h) {
+      if (h && h.scores) {
+        var hs = asArray(h.scores);
+        h.scores = [Number(hs[0] || 0), Number(hs[1] || 0)];
+      }
+    });
+    return s;
+  }
+
   function hash32(str) {
     var h = 2166136261;
     var s = String(str);
@@ -108,7 +159,7 @@
   }
 
   function blockerAt(board, r, c) {
-    var list = (board && board.blockers) || [];
+    var list = asArray(board && board.blockers);
     var i;
     for (i = 0; i < list.length; i++) {
       if (list[i].r === r && list[i].c === c) return list[i].type;
@@ -117,9 +168,10 @@
   }
 
   function pieceAt(pieces, r, c) {
+    var list = asArray(pieces);
     var i;
-    for (i = 0; i < (pieces || []).length; i++) {
-      if (pieces[i].r === r && pieces[i].c === c) return pieces[i];
+    for (i = 0; i < list.length; i++) {
+      if (list[i].r === r && list[i].c === c) return list[i];
     }
     return null;
   }
@@ -218,12 +270,13 @@
 
   function remainingByColor(pieces) {
     var left = {};
+    var list = asArray(pieces);
     var i;
     COLORS.forEach(function (c) {
       left[c] = 2;
     });
-    for (i = 0; i < (pieces || []).length; i++) {
-      if (left[pieces[i].color] != null) left[pieces[i].color]--;
+    for (i = 0; i < list.length; i++) {
+      if (list[i] && left[list[i].color] != null) left[list[i].color]--;
     }
     return left;
   }
@@ -256,13 +309,14 @@
   function validatePlacement(state, placements) {
     if (!state || !state.board) return fail("棋盤無效");
     if (!Array.isArray(placements)) return fail("放棋資料無效");
-    var expected = expectedPlacementCount(state.pieces || [], !!state.openingMove);
+    state = normalizeState(state);
+    var expected = expectedPlacementCount(state.pieces, !!state.openingMove);
     if (expected === 0) return fail("已經沒有棋可以放");
     if (placements.length !== expected) {
       if (expected === 1) return fail("今手只可放 1 粒棋");
       return fail("今手要放 2 粒不同顏色的棋");
     }
-    var left = remainingByColor(state.pieces || []);
+    var left = remainingByColor(state.pieces);
     var usedThisTurn = {};
     var seenCell = {};
     var i, p, k, typ;
@@ -276,7 +330,7 @@
       seenCell[k] = true;
       typ = blockerAt(state.board, p.r, p.c);
       if (typ) return fail("不能放在阻擋格（" + typ + "）上");
-      if (pieceAt(state.pieces || [], p.r, p.c)) return fail("這一格已經有棋");
+      if (pieceAt(state.pieces, p.r, p.c)) return fail("這一格已經有棋");
       usedThisTurn[p.color] = (usedThisTurn[p.color] || 0) + 1;
       if ((left[p.color] || 0) < usedThisTurn[p.color]) {
         return fail("顏色 " + p.color + " 已經沒有剩餘的棋");
@@ -353,10 +407,12 @@
   }
 
   function validatePath(board, allPieces, path, color, usedCells) {
-    if (!Array.isArray(path) || path.length < 6) {
+    path = asArray(path);
+    allPieces = asArray(allPieces);
+    if (path.length < 6) {
       return fail("連線最少要有 6 格（包括兩端棋子）");
     }
-    var pair = (allPieces || []).filter(function (p) {
+    var pair = allPieces.filter(function (p) {
       return p.color === color;
     });
     if (pair.length !== 2) return fail("顏色 " + color + " 需要剛好兩粒棋");
@@ -400,14 +456,15 @@
     COLORS.forEach(function (c) {
       n[c] = 0;
     });
-    (pieces || []).forEach(function (p) {
-      if (n[p.color] != null) n[p.color]++;
+    asArray(pieces).forEach(function (p) {
+      if (p && n[p.color] != null) n[p.color]++;
     });
     return n;
   }
 
   function validateExtraPieces(board, basePieces, extraPieces, allowZeroColors) {
-    var extras = extraPieces || [];
+    var extras = asArray(extraPieces);
+    basePieces = asArray(basePieces);
     var baseCount = countByColor(basePieces);
     var extraCount = countByColor(extras);
     var i, p, k, typ, seen;
@@ -448,12 +505,22 @@
   function validateProof(board, pieces, extraPieces, paths, opts) {
     opts = opts || {};
     var allowZero = !!opts.allowZeroColorPairs;
+    pieces = asArray(pieces);
+    extraPieces = asArray(extraPieces);
+    if (board) {
+      board = clone(board);
+      board.blockers = asArray(board.blockers);
+    }
+    var submitted = {};
+    var rawPaths = paths && typeof paths === "object" ? paths : {};
+    Object.keys(rawPaths).forEach(function (color) {
+      submitted[color] = asArray(rawPaths[color]);
+    });
     var ev = validateExtraPieces(board, pieces, extraPieces, allowZero);
     if (!ev.ok) return ev;
-    var allPieces = (pieces || []).concat(extraPieces || []);
+    var allPieces = pieces.concat(extraPieces);
     var totals = countByColor(allPieces);
     var used = {};
-    var submitted = paths || {};
     var i, c, path, pv, k, j;
     var drawn = [];
     for (i = 0; i < COLORS.length; i++) {
@@ -526,7 +593,7 @@
   }
 
   function startRound(state, now) {
-    var s = clone(state);
+    var s = normalizeState(state);
     var board = s.boardId && getBoard(s.boardId);
     if (!board) board = boardForRound(s.seed, s.round - 1);
     s.boardId = board.id;
@@ -548,7 +615,7 @@
   }
 
   function startMatch(state, now) {
-    var s = clone(state);
+    var s = normalizeState(state);
     s.round = 1;
     s.scores = [0, 0];
     s.history = [];
@@ -560,7 +627,7 @@
 
   function applyRoundResult(state, winnerSeat, reason, now) {
     if (winnerSeat !== 0 && winnerSeat !== 1) return fail("勝方座位無效");
-    var s = clone(state);
+    var s = normalizeState(state);
     var completedRound = s.round;
     s.scores[winnerSeat] += 1;
     s.lastResult = {
@@ -594,11 +661,11 @@
 
   function applyPlace(state, seat, placements, now) {
     if (!state || state.phase !== "place") return fail("現在不是放棋階段");
-    if (seat !== state.currentSeat) return fail("未到你的回合");
-    if (isTimedOut(state, now)) return fail("已超時");
-    var v = validatePlacement(state, placements);
+    var s = normalizeState(state);
+    if (seat !== s.currentSeat) return fail("未到你的回合");
+    if (isTimedOut(s, now)) return fail("已超時");
+    var v = validatePlacement(s, placements);
     if (!v.ok) return v;
-    var s = clone(state);
     placements.forEach(function (p) {
       s.pieces.push({ color: p.color, r: p.r, c: p.c });
     });
@@ -626,7 +693,7 @@
     if (seat !== state.currentSeat) return fail("未到你的回合");
     if (!state.declareAvailable) return fail("這一回合尚未有對手放棋，不能宣佈不可能");
     if (isTimedOut(state, now)) return fail("已超時");
-    var s = clone(state);
+    var s = normalizeState(state);
     var prover = 1 - seat;
     s.phase = "proof";
     s.proof = { proverSeat: prover, callerSeat: seat, extraPieces: [], paths: {} };
@@ -640,16 +707,22 @@
 
   function applyProof(state, seat, proof, now) {
     if (!state || state.phase !== "proof") return fail("現在不是證明階段");
-    if (!state.proof || seat !== state.proof.proverSeat) {
+    var s = normalizeState(state);
+    if (!s.proof || seat !== s.proof.proverSeat) {
       return fail("只有被要求證明的一方可以提交連線");
     }
-    if (isTimedOut(state, now)) return fail("已超時");
+    if (isTimedOut(s, now)) return fail("已超時");
     proof = proof || {};
-    var v = validateProof(state.board, state.pieces, proof.extraPieces || [], proof.paths || {});
+    var extraPieces = asArray(proof.extraPieces);
+    var paths = {};
+    var rawPaths = proof.paths && typeof proof.paths === "object" ? proof.paths : {};
+    Object.keys(rawPaths).forEach(function (color) {
+      paths[color] = asArray(rawPaths[color]);
+    });
+    var v = validateProof(s.board, s.pieces, extraPieces, paths);
     if (!v.ok) return v;
-    var s = clone(state);
-    s.proof.extraPieces = clone(proof.extraPieces || []);
-    s.proof.paths = clone(proof.paths || {});
+    s.proof.extraPieces = extraPieces;
+    s.proof.paths = paths;
     return applyRoundResult(s, seat, "proof-ok", now);
   }
 
@@ -667,7 +740,7 @@
     if (seat !== state.chooserSeat) return fail("只有上一局的負方可以揀先後手");
     if (isTimedOut(state, now)) return fail("已超時，將按預設改為後手");
     if (choice !== "first" && choice !== "second") return fail("請選擇先手或後手");
-    var s = clone(state);
+    var s = normalizeState(state);
     s.firstSeat = choice === "first" ? seat : 1 - seat;
     s.chooseReason = choice;
     s.boardId = null;
@@ -677,7 +750,7 @@
   function applyChooseTimeout(state, now) {
     if (!state || state.phase !== "choose") return fail("現在不是選擇先後手的階段");
     if (!isTimedOut(state, now)) return fail("尚未超時");
-    var s = clone(state);
+    var s = normalizeState(state);
     var seat = s.chooserSeat;
     s.firstSeat = CHOOSE_TIMEOUT_DEFAULT === "second" ? 1 - seat : seat;
     s.chooseReason = "timeout-second";
@@ -703,7 +776,7 @@
   function applyRematchReady(state, seat, ready) {
     if (!state || state.phase !== "matchEnd") return fail("對局尚未結束");
     if (seat !== 0 && seat !== 1) return fail("座位無效");
-    var s = clone(state);
+    var s = normalizeState(state);
     s.rematchReady = s.rematchReady ? s.rematchReady.slice() : [false, false];
     s.rematchReady[seat] = !!ready;
     return ok(s);
@@ -721,6 +794,7 @@
 
   function invariants(state) {
     if (!state || typeof state !== "object") return fail("狀態無效");
+    state = normalizeState(state);
     if (["idle", "place", "proof", "choose", "matchEnd"].indexOf(state.phase) === -1) {
       return fail("階段無效");
     }
@@ -812,6 +886,8 @@
     VERSION: VERSION,
     hash32: hash32,
     clone: clone,
+    asArray: asArray,
+    normalizeState: normalizeState,
     cellKey: cellKey,
     parseKey: parseKey,
     pointsEqual: pointsEqual,

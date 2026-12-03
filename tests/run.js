@@ -734,6 +734,67 @@ test("wrong prover cannot submit or give up", () => {
   ok(!CL.applyGiveUpProof(s, 1, 2).ok);
 });
 
+test("applyPlace works when Firebase omitted empty pieces array", () => {
+  let s = matchOn("plain10", 0, 0);
+  delete s.pieces;
+  const r = CL.applyPlace(s, 0, [{ color: "A", r: 0, c: 0 }], 0);
+  ok(r.ok, r.error);
+  eq(r.state.pieces.length, 1);
+  eq(r.state.pieces[0].color, "A");
+});
+
+test("normalizeState turns Firebase object lists into arrays", () => {
+  const s = CL.normalizeState({
+    phase: "place",
+    round: 1,
+    scores: { 0: 1, 1: 0 },
+    pieces: { 0: { color: "A", r: 0, c: 0 } },
+    rematchReady: { 0: false, 1: true },
+    history: { 0: { reason: "proof-ok", scores: { 0: 1, 1: 0 } } },
+    board: { id: "plain10", name: "x", rows: 10, cols: 10 }
+  });
+  ok(Array.isArray(s.pieces) && s.pieces.length === 1);
+  eq(s.pieces[0].color, "A");
+  ok(Array.isArray(s.scores) && s.scores[0] === 1 && s.scores[1] === 0);
+  eq(s.rematchReady[0], false);
+  eq(s.rematchReady[1], true);
+  eq(s.history.length, 1);
+  ok(Array.isArray(s.history[0].scores));
+  const inv = CL.invariants(s);
+  ok(inv.ok, inv.error);
+});
+
+test("applyPlace reads Firebase object-form pieces and blockers", () => {
+  let s = matchOn("plain10", 0, 0);
+  s = CL.applyPlace(s, 0, [{ color: "A", r: 0, c: 0 }], 0).state;
+  s.pieces = { 0: s.pieces[0] };
+  s.scores = { 0: 0, 1: 0 };
+  s.history = {};
+  s.rematchReady = { 0: false, 1: false };
+  const r = CL.applyPlace(s, 1, [
+    { color: "B", r: 1, c: 0 },
+    { color: "C", r: 1, c: 1 }
+  ], 1);
+  ok(r.ok, r.error);
+  eq(r.state.pieces.length, 3);
+  const stacked = CL.applyPlace(s, 1, [
+    { color: "B", r: 0, c: 0 },
+    { color: "C", r: 1, c: 1 }
+  ], 1);
+  ok(!stacked.ok);
+
+  const posts = matchOn("posts", 0, 0);
+  const blockers = posts.board.blockers;
+  const mapped = {};
+  blockers.forEach((b, i) => {
+    mapped[i] = b;
+  });
+  posts.board.blockers = mapped;
+  delete posts.pieces;
+  const onBlock = CL.applyPlace(posts, 0, [{ color: "A", r: blockers[0].r, c: blockers[0].c }], 0);
+  ok(!onBlock.ok);
+});
+
 console.log("");
 console.log("Passed: " + passed);
 console.log("Failed: " + failed);
